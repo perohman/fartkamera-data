@@ -9,6 +9,8 @@ import json
 import os
 import re
 import sys
+import time
+import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
@@ -40,8 +42,19 @@ def fetch(key: str) -> list[dict]:
         headers={"Content-Type": "text/xml", "User-Agent": "fartkamera-data"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=60) as resp:
-        data = json.load(resp)
+    # Trafikverket tappar ibland anslutningen. Försök några gånger innan jobbet ger upp.
+    for attempt in range(5):
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                data = json.load(resp)
+            break
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+            if isinstance(e, urllib.error.HTTPError) and e.code in (400, 401, 403):
+                raise
+            print(f"  försök {attempt + 1} misslyckades: {e}", flush=True)
+            time.sleep(10 * (attempt + 1))
+    else:
+        raise RuntimeError("Trafikverket svarar inte")
 
     results = data["RESPONSE"]["RESULT"]
     for r in results:
